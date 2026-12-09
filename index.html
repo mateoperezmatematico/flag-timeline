@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vexilla Europae — Interactive Historical Flag Atlas of Europe</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+</head>
+<body>
+  <div id="app-shell">
+    <!-- TOP COMMAND HEADER -->
+    <header class="top-header">
+      <div class="brand-cluster">
+        <div class="brand-emblem" aria-hidden="true">&#10022;</div>
+        <div class="brand-titles">
+          <h1>Vexilla Europae</h1>
+          <span class="subtitle">Historical Flag Atlas &bull; 500–2026 CE</span>
+        </div>
+        <div class="active-year-pill" id="header-year-badge" title="Active Timeline Year">
+          <span class="year-num">1914</span>
+          <span class="year-era">CE</span>
+        </div>
+      </div>
+
+      <div class="filter-cluster">
+        <div class="search-box">
+          <span class="search-icon" aria-hidden="true">&#8981;</span>
+          <input
+            type="search"
+            id="search-input"
+            placeholder="Search country, regime, dynasty..."
+            autocomplete="off"
+          />
+        </div>
+
+        <select id="region-filter" aria-label="Filter by region">
+          <option value="all">All Regions</option>
+          <option value="Western">Western Europe</option>
+          <option value="Central">Central Europe</option>
+          <option value="Northern">Northern / Nordic</option>
+          <option value="Southern">Southern / Med.</option>
+          <option value="Eastern">Eastern &amp; Balkans</option>
+        </select>
+
+        <select id="gov-filter" aria-label="Filter by government type">
+          <option value="all">All Regimes</option>
+          <option value="Monarchy">Monarchy / Crown</option>
+          <option value="Empire">Empire</option>
+          <option value="Republic">Republic</option>
+          <option value="Colony">Colony / Dependency</option>
+          <option value="Socialist">Socialist / Soviet</option>
+          <option value="Federation">Federation / Union</option>
+        </select>
+      </div>
+
+      <div class="mode-cluster">
+        <div class="segmented-control" role="group" aria-label="Territory Sovereignty Mode">
+          <button type="button" class="seg-btn active" id="mode-lineage" data-territory-mode="lineage" title="Show each polity's matched historical banner">
+            Polities
+          </button>
+          <button type="button" class="seg-btn" id="mode-imperial" data-territory-mode="imperial" title="Use imperial overlord (SUBJECTO / PARTOF) flag for subject lands">
+            Empires
+          </button>
+        </div>
+
+        <div class="segmented-control" role="group" aria-label="Viewport Switch">
+          <button type="button" class="seg-btn active" id="view-map-btn" data-view="map">
+            Map View
+          </button>
+          <button type="button" class="seg-btn" id="view-grid-btn" data-view="grid">
+            Grid View
+          </button>
+        </div>
+
+        <button type="button" class="compare-trigger-btn" id="open-compare-btn" title="Open Side-by-Side Flag Comparison (2–4 flags)">
+          <span aria-hidden="true">&#9635;</span>
+          <span>Compare</span>
+          <span class="compare-count-badge" id="compare-count">0/4</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN WORKSPACE -->
+    <div class="workspace-body">
+      <main class="main-viewport">
+        <!-- MAP VIEW -->
+        <section id="map-view" class="viewport-panel active" aria-label="Interactive European Flag Map">
+          <svg id="europe-map-svg" viewBox="0 0 1000 720" preserveAspectRatio="xMidYMid meet">
+            <defs>
+              <radialGradient id="ocean-glow" cx="48%" cy="46%" r="65%">
+                <stop offset="0%" stop-color="#111d33"/>
+                <stop offset="60%" stop-color="#0a101d"/>
+                <stop offset="100%" stop-color="#05080f"/>
+              </radialGradient>
+              <filter id="land-shadow" x="-5%" y="-5%" width="110%" height="110%">
+                <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#000000" flood-opacity="0.55"/>
+              </filter>
+              <g id="map-clip-defs"></g>
+            </defs>
+            <rect width="1000" height="720" fill="url(#ocean-glow)"/>
+            <g id="map-zoom-layer">
+              <g id="graticule-layer"></g>
+              <g id="context-land-layer"></g>
+              <g id="countries-layer" filter="url(#land-shadow)"></g>
+              <g id="microstates-layer"></g>
+              <g id="labels-layer"></g>
+            </g>
+          </svg>
+
+          <!-- Era Summary Floating HUD -->
+          <div class="map-era-hud" id="map-era-hud">
+            <div class="era-hud-top">
+              <span class="era-tag" id="hud-era-tag">ERA CONTEXT</span>
+              <span class="active-count" id="hud-match-count">Loading borders...</span>
+            </div>
+            <div class="era-hud-title" id="hud-era-title">WWI / 1914</div>
+            <p class="era-hud-desc" id="hud-era-desc">
+              Fetching historical world borders via jsDelivr...
+            </p>
+            <div class="snapshot-status-row">
+              <span class="snapshot-pill" id="map-snapshot-badge">world_1914.geojson</span>
+              <span class="loading-pill hidden" id="map-loading-pill">Fetching GeoJSON...</span>
+            </div>
+          </div>
+
+          <!-- Map Tool Controls -->
+          <div class="map-controls">
+            <button type="button" class="map-ctrl-btn" id="zoom-in-btn" title="Zoom In">+</button>
+            <button type="button" class="map-ctrl-btn" id="zoom-out-btn" title="Zoom Out">&minus;</button>
+            <button type="button" class="map-ctrl-btn" id="zoom-reset-btn" title="Reset Map View">&#8634;</button>
+            <button type="button" class="map-ctrl-btn active" id="toggle-labels-btn" title="Toggle Map Labels">Aa</button>
+            <button type="button" class="map-ctrl-btn active" id="toggle-proj-btn" title="Switch Projection (Azimuthal / Mercator)">Az</button>
+          </div>
+
+          <!-- Map Legend -->
+          <div class="map-legend">
+            <span><i class="swatch-gold"></i> Selected Polity</span>
+            <span><i class="swatch-imperial"></i> Subject Territory</span>
+            <span><i class="swatch-neutral"></i> Unmapped / Minor Feudal</span>
+            <span class="legend-hint">Borders: aourednik/historical-basemaps &bull; Flags: /assets/flags/</span>
+          </div>
+
+          <!-- Hover Tooltip -->
+          <div id="map-tooltip" class="map-tooltip hidden" role="status"></div>
+        </section>
+
+        <!-- GRID VIEW -->
+        <section id="grid-view" class="viewport-panel" aria-label="European Historical Flag Grid">
+          <div class="grid-toolbar">
+            <div>
+              <h2 id="grid-heading">European Polities in <span id="grid-year-label">1914</span></h2>
+              <p class="grid-sub" id="grid-summary-text">Showing all matching European polities</p>
+            </div>
+            <div class="grid-sort">
+              <label for="grid-sort-select">Sort by:</label>
+              <select id="grid-sort-select">
+                <option value="name">Country (A–Z)</option>
+                <option value="region">Geographic Region</option>
+                <option value="adopted">Recently Adopted</option>
+              </select>
+            </div>
+          </div>
+          <div id="flag-grid-container" class="flag-grid"></div>
+        </section>
+      </main>
+
+      <!-- RIGHT INSPECTOR DRAWER -->
+      <aside id="inspector-drawer" class="inspector-drawer" aria-label="Country and Flag Inspector">
+        <div class="inspector-header">
+          <div class="inspector-title-group">
+            <div class="inspector-badges">
+              <span class="region-badge" id="insp-region">Western</span>
+              <span class="code-badge" id="insp-code">FRA</span>
+            </div>
+            <h2 id="insp-country-name">France</h2>
+          </div>
+          <button type="button" class="icon-close-btn" id="close-inspector-btn" title="Collapse Inspector">&times;</button>
+        </div>
+
+        <div class="inspector-scroll">
+          <!-- High-Resolution Flag Preview -->
+          <div class="flag-showcase-card">
+            <div class="flag-frame" id="insp-flag-frame">
+              <img id="insp-flag-img" src="" alt="Historical Flag Preview" />
+              <div class="flag-fallback-swatch hidden" id="insp-flag-fallback"></div>
+            </div>
+            <div class="flag-meta-strip">
+              <span class="ratio-pill" id="insp-ratio">3:2</span>
+              <div class="palette-swatches" id="insp-colors"></div>
+              <a id="insp-wiki-link" href="#" target="_blank" rel="noopener noreferrer" class="wiki-link">
+                Wikimedia Commons &nearr;
+              </a>
+            </div>
+          </div>
+
+          <!-- Regime Summary -->
+          <div class="regime-card">
+            <div class="regime-name" id="insp-regime-name">Third French Republic</div>
+            <div class="imperial-banner hidden" id="insp-imperial-banner"></div>
+            <div class="regime-actions">
+              <button type="button" class="primary-action-btn" id="insp-pin-btn">
+                + Pin to Compare
+              </button>
+              <button type="button" class="secondary-action-btn" id="insp-focus-map-btn">
+                Locate on Map
+              </button>
+            </div>
+
+            <dl class="facts-grid">
+              <div>
+                <dt>Official Era</dt>
+                <dd id="insp-dates">1830–1939</dd>
+              </div>
+              <div>
+                <dt>Government</dt>
+                <dd id="insp-gov">Republic</dd>
+              </div>
+              <div>
+                <dt>Capital / Seat</dt>
+                <dd id="insp-capital">Paris</dd>
+              </div>
+              <div>
+                <dt>Duration</dt>
+                <dd id="insp-duration">110 years</dd>
+              </div>
+            </dl>
+          </div>
+
+          <!-- Historical Context -->
+          <div class="context-card">
+            <h3>Why the Flag Changed</h3>
+            <p id="insp-why-changed"></p>
+            <h4>Vexillological Symbolism</h4>
+            <p id="insp-symbolism" class="symbolism-text"></p>
+          </div>
+
+          <!-- Vertical Succession Chain -->
+          <div class="succession-card">
+            <div class="succession-header">
+              <h3>Flag Succession Chain</h3>
+              <span id="insp-chain-count">8 eras</span>
+            </div>
+            <p class="chain-hint">Click any banner below to jump the timeline to its adoption year.</p>
+            <ol id="insp-succession-chain" class="succession-chain"></ol>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- BOTTOM TIMELINE SCRUBBER BAR -->
+    <footer id="timeline-bar" class="timeline-bar">
+      <div class="scrubber-top-row">
+        <div class="playback-controls">
+          <button type="button" class="play-btn" id="play-pause-btn" aria-label="Play or Pause Timeline">
+            <span id="play-icon">&#9654;</span>
+            <span id="play-label">Play</span>
+          </button>
+
+          <div class="speed-group">
+            <label for="speed-select" class="sr-only">Playback Speed</label>
+            <select id="speed-select" title="Auto-advance speed">
+              <option value="1">1 yr/s</option>
+              <option value="2" selected>2 yr/s</option>
+              <option value="5">5 yr/s</option>
+              <option value="10">10 yr/s</option>
+            </select>
+          </div>
+
+          <div class="step-buttons">
+            <button type="button" class="step-btn" data-step="-10" title="Back 10 years">&minus;10</button>
+            <button type="button" class="step-btn" data-step="-1" title="Back 1 year">&minus;1</button>
+            <input type="number" id="year-input" min="500" max="2026" value="1914" aria-label="Jump to year" />
+            <button type="button" class="step-btn" data-step="1" title="Forward 1 year">+1</button>
+            <button type="button" class="step-btn" data-step="10" title="Forward 10 years">+10</button>
+          </div>
+        </div>
+
+        <div class="slider-wrapper">
+          <div class="slider-bounds">
+            <span>500 CE</span>
+            <span>1000</span>
+            <span>1500</span>
+            <span>2026 CE</span>
+          </div>
+          <div class="slider-track-container">
+            <input
+              type="range"
+              id="year-slider"
+              min="500"
+              max="2026"
+              step="1"
+              value="1914"
+              aria-label="Historical Year Timeline Scrubber"
+            />
+            <div id="slider-ticks" class="slider-ticks"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bookmarks-row" id="era-bookmarks" role="navigation" aria-label="Historical Era Jump Bookmarks"></div>
+    </footer>
+
+    <!-- SIDE-BY-SIDE COMPARISON MODAL -->
+    <div id="compare-modal" class="compare-modal hidden" role="dialog" aria-modal="true" aria-labelledby="compare-modal-title">
+      <div class="compare-backdrop" id="compare-backdrop"></div>
+      <div class="compare-dialog">
+        <header class="compare-header">
+          <div>
+            <h2 id="compare-modal-title">Side-by-Side Flag Comparison</h2>
+            <p>Pin 2 to 4 historical flags across eras or nations to inspect design evolution.</p>
+          </div>
+          <div class="compare-header-actions">
+            <button type="button" class="secondary-action-btn" id="clear-compare-btn">Clear All</button>
+            <button type="button" class="icon-close-btn" id="close-compare-btn" title="Close Comparison">&times;</button>
+          </div>
+        </header>
+
+        <div class="compare-presets-bar">
+          <span class="presets-label">Curated Comparisons:</span>
+          <div id="compare-presets-list" class="presets-pills"></div>
+        </div>
+
+        <div id="compare-columns" class="compare-columns"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="data/europeFlagsTimeline.js"></script>
+  <script src="vendor/geoEngine.js"></script>
+  <script src="vendor/polityNameMatcher.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
